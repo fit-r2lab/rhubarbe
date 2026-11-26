@@ -40,14 +40,14 @@ dependencies = [
     'click',
 ]
 
-
-[tool.setuptools.package_data]
-rhubarbe = [
-    'config/*.conf',
-    'config/*.template',
-    'scripts/eaton',
-    'scripts/relay',
-    'scripts/relay-TT',     # just in case
+[tool.hatch.build.targets.sdist]
+include = [
+    "/rhubarbe/**/*.py",
+    "/rhubarbe/config/rhubarbe.conf",
+    "/rhubarbe/config/*.template",
+    "/rhubarbe/scripts/eaton",
+    "/rhubarbe/scripts/raspberry",
+    "/CHANGELOG.md",
 ]
 
 
