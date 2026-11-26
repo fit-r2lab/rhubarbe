@@ -23,8 +23,6 @@ dependencies = [
     'r2lab',
     # for MapDataFrame
     'pandas',
-    # not yet used
-    #'aioxmlrpc',
     # we are NOT using aioping, because it requires root privileges,
     # while forking a ping command works for everybody
     'websockets>=14',
