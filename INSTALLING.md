@@ -72,7 +72,7 @@ some notes taken when rebuilding `distrait.pl.sophia.inria.fr`
   systemctl start r2lab-nightly.timer
   systemctl stop r2lab-nightly.timer
   ```
-- [ ] installed miniconda for setting up a dev env (see make preplab in rhubarbe)
+- [ ] installed uv for setting up a dev env (see make preplab in rhubarbe)
 
 - to be continued...
   probably need to tweak this code for the cases where there's no inventory-pdus.yaml

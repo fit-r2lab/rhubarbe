@@ -100,3 +100,9 @@ Homepage = "https://github.com/fit-r2lab/rhubarbe"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "flake8>=7.5.0",
+    "pylint>=4.1.4",
+]

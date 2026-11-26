@@ -27,7 +27,7 @@ sync:
 	@echo '  uv venv $(VENV) --python /usr/bin/python3'
 	@echo 'then install the versions pinned in uv.lock (editable) - first time,'
 	@echo 'and whenever pyproject.toml or uv.lock changed:'
-	@echo '  UV_PROJECT_ENVIRONMENT=$(VENV) uv sync --frozen --project $(TMPDIR)'
+	@echo '  UV_PROJECT_ENVIRONMENT=$(VENV) uv sync --frozen --no-dev --project $(TMPDIR)'
 	@echo '===== '
 	@echo 'and run with:'
 	@echo '  source $(VENV)/bin/activate'
