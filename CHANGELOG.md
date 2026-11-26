@@ -1,5 +1,12 @@
 # Changelog
 
+## 13.1.0 - 2026 Nov 26
+
+- speed up tcp timeout to 1s
+- use uv to develop instead of conda
+- fix release upload contents
+- bump dnspython and opentelemetry
+
 ## 13.0.0 - 2026 Nov 12
 
 - monitornodes: new node state model; each node now reports

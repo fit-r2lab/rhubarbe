@@ -2294,7 +2294,7 @@ wheels = [
 
 [[package]]
 name = "rhubarbe"
-version = "13.0.0"
+version = "13.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
