@@ -50,7 +50,7 @@ prep preplab:
 # use deploy/update.sh
 
 # upgrade the production boxes from PyPI
-PRODUCTION = root@faraday,root@distrait
+PRODUCTION = faraday,distrait
 
 upgrade:
 	apssh -t $(PRODUCTION) pip install -U rhubarbe | grep -v 'already satisfied'
