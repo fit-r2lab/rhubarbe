@@ -2,9 +2,9 @@
 
 ```
 rhubarbe docker load [--host-image NAME | -k] [-i CONTAINER_REF] [--wait] NODES...
-rhubarbe docker save NODE -o CONTAINER_REF
+rhubarbe docker save NODE -o CONTAINER_REF [-o CONTAINER_REF...]
 rhubarbe docker images [-a | -m] [PATTERN...]
-rhubarbe docker rmi [-y] IMAGE...
+rhubarbe docker rmi [-y] [-a] IMAGE...
 rhubarbe docker url [PATH]
 ```
 
@@ -103,7 +103,11 @@ If the mirror moves, change `[docker] mirror` - no image to rebuild. No
     `-i docker.io/library/NAME` forces the Hub
   - a slice name with a dot looks like a registry: name another slice's
     image as `r2lab/some.slice/name`
-- `docker save -o REF` asks for confirmation if the image already exists
+- `docker save -o REF` takes an optional `:tag` (default `latest`), and can be
+  repeated to give one image several names, typically
+  `-o foo:2026-12-08 -o foo`. Beware that with a dated tag only, `-i foo` does
+  not find it, as it means `foo:latest`
+- `docker save` asks for confirmation if an image already exists
   (`-y` to skip), then pushes in the space of your slice: `save -o my-arch`
   pushes `registry/r2lab/SLICE/my-arch`, where `registry` and `r2lab` (the
   prefix) are `[docker] registry` and `[docker] prefix`, and SLICE is your
@@ -112,8 +116,9 @@ If the mirror moves, change `[docker] mirror` - no image to rebuild. No
   registry is left alone (and will most likely be refused, see below)
 - `docker rmi REF`: deletes from the same namespace, REF being looked for
   like with `load -i` (`:latest` is added if missing). It asks for confirmation unless `-y`.
-  Deleting a tag deletes all the tags that point to the same image, and
-  the disk space is only reclaimed by the registry's garbage collection
+  If the image has other tags, only the named one is removed (`-a` deletes the
+  image with all its tags). Removing a single tag needs a registry that can do
+  that (distribution 3); otherwise nothing is deleted. The disk space is only reclaimed by the registry's garbage collection
   (`registry garbage-collect` on the server). Deletion has to be enabled in
   the registry (`REGISTRY_STORAGE_DELETE_ENABLED=true`)
 

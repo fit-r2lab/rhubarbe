@@ -1314,8 +1314,10 @@ def _run_docker_jobs(jobs, timeout):
                    "the nodes must already run a docker-capable image "
                    "(with the host sshd on the [docker] host_ssh_port)")
 @click.option('-i', '--image', 'container_image', default=None,
-              help="container image to run, passed as-is to 'docker pull' "
-                   "(e.g. ubuntu, quay.io/org/img, myregistry/img) "
+              help="container image to run: a short name like 'ubuntu' is "
+                   "looked for in r2lab/SLICE/, then in r2lab/, then on "
+                   "Docker Hub; docker.io/library/ubuntu, quay.io/org/img "
+                   "are used as is "
                    "(default: [docker] default_container_image)")
 @_timeout_option('docker_default_timeout')
 @click.option('-b', '--bandwidth', type=int, show_default=True,
@@ -1443,19 +1445,22 @@ def docker_images(show_all, mirror, patterns):
 @docker.command('rmi')
 @click.option('-y', '--yes', is_flag=True, default=False,
               help="do not ask for confirmation")
+@click.option('-a', '--all-tags', is_flag=True, default=False,
+              help="delete the image with all the tags that point to it")
 @click.argument('images', nargs=-1, required=True)
-def docker_rmi(yes, images):
+def docker_rmi(yes, all_tags, images):
     """Delete images from the private registry; reserved to root.
 
     Only our own namespace (r2lab/) is accepted. A name without
     it is looked for like with 'load -i': first among root's own images
     (r2lab-admin/), then right under r2lab/, e.g. SLICE/NAME.
-    :latest is added if missing. Deleting a tag deletes all the tags that
-    point to the same image. This does not free any disk space: that takes
-    the garbage collection of the registry.
+    :latest is added if missing. If the image has other tags, only the one
+    named is removed, unless --all-tags; if the registry cannot do that,
+    nothing is deleted. This does not free any disk space: that takes the
+    garbage collection of the registry.
     """
     from rhubarbe.dockercmd import (
-        rmi_candidates, manifest_digest, delete_manifest)
+        rmi_candidates, manifest_digest, other_tags, delete_manifest)
     import requests
     if os.geteuid() != 0:
         raise click.UsageError("rmi is reserved to root")
@@ -1474,16 +1479,36 @@ def docker_rmi(yes, images):
             print(f"{repository}:{tag}: no such image")
             status = 1
             continue
-        if not yes and not click.confirm(
-                f"delete {repository}:{tag} ({digest[:19]}...)?"):
+        try:
+            others = other_tags(repository, tag, digest)
+        except requests.RequestException as exc:
+            print(f"{repository}:{tag}: {exc}")
+            status = 1
+            continue
+        untag = bool(others) and not all_tags
+        also = ", ".join(others)
+        if untag:
+            question = (f"remove tag {repository}:{tag} ? "
+                        f"(the image stays, as {also})")
+        elif others:
+            question = (f"delete {repository}:{tag} AND its other tags "
+                        f"{also} ?")
+        else:
+            question = f"delete {repository}:{tag} ({digest[:19]}...)?"
+        if not yes and not click.confirm(question):
             continue
         try:
-            error = delete_manifest(repository, digest)
+            error = delete_manifest(repository, tag if untag else digest)
         except requests.RequestException as exc:
             error = str(exc)
         if error:
             print(f"{repository}:{tag}: {error}")
+            if untag:
+                print(f"nothing was deleted; the image is also tagged {also}, "
+                      f"use --all-tags to delete it altogether")
             status = 1
+        elif untag:
+            print(f"{repository}:{tag}: tag removed, image kept as {also}")
         else:
             print(f"{repository}:{tag}: deleted")
     sys.exit(status)
@@ -1504,14 +1529,15 @@ def docker_url(path):
 
 
 @docker.command('save')
-@click.option('-o', '--output', 'image', required=True,
-              help="name to commit and push the image as; it goes in your "
-                   "slice's space, i.e. registry/r2lab/SLICE/NAME")
+@click.option('-o', '--output', 'images', required=True, multiple=True,
+              help="NAME[:TAG] to commit and push the image as; it goes in "
+                   "your slice's space, i.e. registry/r2lab/SLICE/NAME; "
+                   "repeat to give several names to the same image")
 @click.option('-y', '--yes', is_flag=True, default=False,
               help="overwrite an existing image without asking")
 @_timeout_option('docker_default_timeout')
 @click.argument('node')
-def docker_save(image, yes, timeout, node):
+def docker_save(images, yes, timeout, node):
     """Commit the container on a node and push it to the registry.
 
     \b
@@ -1519,23 +1545,30 @@ def docker_save(image, yes, timeout, node):
     your login (r2lab-admin for root); a name that starts with r2lab/
     is taken as a full path, e.g. r2lab/foo.
 
-    Asks for confirmation if that image already exists, unless -y.
+    \b
+    Without a tag, :latest is meant. To keep a dated version and have it
+    be the latest as well:
+      rhubarbe docker save 12 -o foo:2026-12-08 -o foo
+
+    Asks for confirmation if any of these images already exists, unless -y.
     """
     import requests
     from rhubarbe.dockercmd import commit_and_push, save_reference, \
         say, start_clock, repository_and_tag, manifest_digest
     host_port, _, _ = _docker_ssh_settings()
-    image = save_reference(image)
-    try:
-        existing = manifest_digest(*repository_and_tag(image))
-    except ValueError:
-        existing = None             # another registry: not ours to check
-    except requests.RequestException as exc:
-        existing = None
-        print(f"could not check whether {image} exists ({exc}), going on")
+    images = list(dict.fromkeys(save_reference(image) for image in images))
+    existing = []
+    for image in images:
+        try:
+            if manifest_digest(*repository_and_tag(image)):
+                existing.append(image)
+        except ValueError:
+            pass                    # another registry: not ours to check
+        except requests.RequestException as exc:
+            print(f"could not check whether {image} exists ({exc}), going on")
     if existing and not yes:
-        if not click.confirm(f"{image} already exists ({existing[:19]}...), "
-                             f"overwrite it?"):
+        if not click.confirm(f"already there: {', '.join(existing)} - "
+                             f"overwrite?"):
             print("nothing was done")
             sys.exit(1)
     start_clock()
@@ -1547,7 +1580,7 @@ def docker_save(image, yes, timeout, node):
     node_obj = Node(next(selector.cmc_names()), asyncio.Queue())
     _check_known([node_obj])
     results = _run_docker_jobs(
-        [Job(commit_and_push(node_obj, image, host_port=host_port))], timeout)
+        [Job(commit_and_push(node_obj, images, host_port=host_port))], timeout)
     if not results[0]:
         say(f"{node_obj.control_hostname()}: docker save KO")
     sys.exit(0 if results[0] else 1)

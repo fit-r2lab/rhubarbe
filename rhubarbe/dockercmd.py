@@ -379,14 +379,27 @@ def manifest_digest(repository, tag):
     return response.headers['Docker-Content-Digest']
 
 
-def delete_manifest(repository, digest):
+def other_tags(repository, tag, digest):
+    """the other tags of a repository that point to the same image"""
+    others, url = [], registry_api_url(f"{repository}/tags/list")
+    while url:
+        data, url = _registry_get_json(url)
+        others += [other for other in data.get('tags') or [] if other != tag]
+    return sorted(other for other in others
+                  if manifest_digest(repository, other) == digest)
+
+
+def delete_manifest(repository, reference):
     """
-    delete by digest, which removes all the tags that point to it;
+    reference is either
+    * a digest: removes the image, with all the tags that point to it
+    * a tag: removes that tag only; not all registries can do that, and
+      those that cannot refuse, they do not delete anything else
     the blobs are only reclaimed by the registry's garbage collection
     returns an error message, or None if all went well
     """
     response = requests.delete(
-        registry_api_url(f"{repository}/manifests/{digest}"),
+        registry_api_url(f"{repository}/manifests/{reference}"),
         auth=registry_credentials(), timeout=10)
     if response.status_code == 202:
         return None
@@ -793,25 +806,30 @@ def push_command(image):
         f'{push}; st=$?; rm -rf "$d"; exit $st')
 
 
-async def commit_and_push(node, image, *, host_port):
+async def commit_and_push(node, images, *, host_port):
     """
-    commit the container of a node and push the resulting image
+    commit the container of a node, and push the resulting image under
+    each of the references in images
     """
     async with SshProxy(node, port=host_port) as ssh:
         if not await ssh.connect(timeout=10.):
             say(f"{node.control_hostname()}: host ssh on port {host_port} KO")
             return False
         name = node.control_hostname()
-        for label, doing, done, command in (
-                ("commit", f"committing the container as {image}",
-                 "committed",
-                 f"docker commit {CONTAINER_NAME} {shlex.quote(image)}"),
-                ("push", f"pushing {image}", "pushed",
-                 push_command(image))):
+        first, *others = images
+        steps = [("commit", f"committing the container as {first}",
+                  "committed",
+                  f"docker commit {CONTAINER_NAME} {shlex.quote(first)}")]
+        steps += [("tag", f"tagging as {other}", "tagged",
+                   f"docker tag {shlex.quote(first)} {shlex.quote(other)}")
+                  for other in others]
+        steps += [("push", f"pushing {image}", "pushed", push_command(image))
+                  for image in images]
+        for label, doing, done, command in steps:
             say(f"{name}: {doing}")
             begin = time.time()
             if not await _step(ssh, command, label):
                 return False
             say(f"{name}: {done} in {time.time() - begin:.0f}s")
-    say(f"{name}: saved {image}")
+    say(f"{name}: saved {', '.join(images)}")
     return True
