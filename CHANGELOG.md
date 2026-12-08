@@ -1,5 +1,13 @@
 # Changelog
 
+## 13.2.0 - 2026 Dec 8
+
+- use theblueprintfactory's registry for storing local images
+- improve rhubarbe docker to deal with multiple tags
+  - save: supports repeatable -o argument
+  - rmi: with multi-tagged images, delete only tags,
+    and use the -a flag to delete tags and image
+
 ## 13.1.0 - 2026 Nov 26
 
 - speed up tcp timeout to 1s
