@@ -228,7 +228,7 @@ wheels = [
 
 [[package]]
 name = "apssh"
-version = "0.27.0"
+version = "0.28.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "asynciojobs" },
@@ -236,9 +236,9 @@ dependencies = [
     { name = "jinja2" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c8/14/351c05d436e0d6fdb06ad0ee0aec6adafb50a64ff8e79736b76e5b045440/apssh-0.27.0.tar.gz", hash = "sha256:946cec33c7d32df74302e2666d49d2a86cc9ee664d05e4c27f9dbcd6e04d39cc", size = 765256, upload-time = "2025-03-29T09:58:48.773Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/75/db7cede8cbd826023721013ae1cabdad6667a43a81757f04485ccf65d6ab/apssh-0.28.0.tar.gz", hash = "sha256:6b6b8001768cb3386e005ae37fd77b3cf4eabff1f77bd3ae71ed1e370b3d655b", size = 768724, upload-time = "2026-10-30T14:18:47.919Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/f3/015db8d254587575fc8312a3a6b40e7ffae6f2d56c0e72802c4e7b5ba538/apssh-0.27.0-py3-none-any.whl", hash = "sha256:48916aa38e00195d44dd40f550c59d0c5c16e28076160d4d78a38d2d3de81948", size = 50528, upload-time = "2025-03-29T09:58:46.962Z" },
+    { url = "https://files.pythonhosted.org/packages/68/e2/b0d5e4a540b54f9b6002743f08c274f50b648333cd04778ef574ae0c4739/apssh-0.28.0-py3-none-any.whl", hash = "sha256:1aa03536744285212957ea5a0c58d725d3d0ddf5554c7e47dfb196df92a70f2b", size = 53659, upload-time = "2026-10-30T14:18:45.215Z" },
 ]
 
 [[package]]
@@ -2323,6 +2323,7 @@ tests = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "apssh" },
     { name = "flake8" },
     { name = "pylint" },
 ]
@@ -2350,6 +2351,7 @@ provides-extras = ["mapdataframe", "tests"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "apssh", specifier = ">=0.28.0" },
     { name = "flake8", specifier = ">=7.5.0" },
     { name = "pylint", specifier = ">=4.1.4" },
 ]

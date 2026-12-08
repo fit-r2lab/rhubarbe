@@ -3,6 +3,10 @@
 help:
 	@echo "make prep to push on preplab"
 	@echo "make prod to push on production/faraday"
+	@echo "make upgrade to pip-upgrade rhubarbe on faraday and distrait"
+	@echo "make installed-version to show the version installed there"
+
+.PHONY: help
 
 ########## for deploying in a test venv
 # use preplab as a test site by default
@@ -45,8 +49,12 @@ prep preplab:
 ########## NOTE about actual install
 # use deploy/update.sh
 
+# upgrade the production boxes from PyPI
+PRODUCTION = root@faraday,root@distrait
+
+upgrade:
+	apssh -t $(PRODUCTION) pip install -U rhubarbe | grep -v 'already satisfied'
+
 # check installed version
 installed-version:
-	apssh -t r2lab.infra rhubarbe version
-
-.PHONY: installed-version
+	apssh -t $(PRODUCTION) rhubarbe version

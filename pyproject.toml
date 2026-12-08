@@ -101,6 +101,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "apssh>=0.28.0",
     "flake8>=7.5.0",
     "pylint>=4.1.4",
 ]
