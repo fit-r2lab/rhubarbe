@@ -9,11 +9,14 @@ Conventions (see the [docker] section in rhubarbe.conf)
   and 'docker save' rely on that
 * the container owns ssh port 22; the host's sshd listens on
   [docker] host_ssh_port (2222) and is what we use to drive the node
+* in the registry, what a slice saves goes under prefix/slice/; root has
+  no slice and uses prefix/r2lab-admin/
 """
 
 # pylint: disable=logging-fstring-interpolation
 
 import os
+import pwd
 import re
 import time
 import json
@@ -35,6 +38,8 @@ HOST_INJECT_DIR = "/opt/rhubarbe/inject"
 CONTAINER_INJECT_DIR = "/.rhubarbe"
 # on the node, what is mounted as /var in the container
 PERSISTENT_VAR = "/home/container/container_fs"
+# what takes the place of the slice name when root saves an image
+ADMIN_SLICE = "r2lab-admin"
 
 
 _start_time = None
@@ -69,21 +74,74 @@ def _looks_like_registry(first_component):
             or first_component == 'localhost')
 
 
+def slice_namespace():
+    """
+    the part of the registry path that belongs to the caller: the login,
+    i.e. the slice name, made fit for a repository name; ADMIN_SLICE for root
+    """
+    uid = os.getuid()
+    if uid == 0:
+        return ADMIN_SLICE
+    # not os.getlogin(), which gives root if under su
+    login = pwd.getpwuid(uid).pw_name.lower()
+    # only a-z 0-9, separated by . _ __ or dashes
+    parts = re.split(r'(__|-+|[._])', re.sub(r'[^a-z0-9._-]', '-', login))
+    words, separators = parts[::2], parts[1::2]
+    name = ""
+    for word, separator in zip(words, [""] + separators):
+        if word:
+            name += (separator if name else "") + word
+    return name
+
+
+def _is_explicit(ref):
+    """
+    does ref spell out where it lives, with a registry or our prefix ?
+    our own slice name does not count as a registry, even with a dot in it
+    """
+    if ref.startswith((f"{prefix()}/", f"{slice_namespace()}/")):
+        return ref.startswith(f"{prefix()}/")
+    first, sep, _ = ref.partition('/')
+    return bool(sep) and _looks_like_registry(first)
+
+
 def save_reference(ref):
     """
     the full reference under which 'docker save -o REF' pushes:
-    registry/prefix/name[:tag]; the registry and the prefix are added
-    unless they are already there; an explicit other registry is left alone
-
-    'docker load' passes references untouched, so that docker resolves
-    them as usual (Docker Hub, through the mirror if there is one)
+    registry/prefix/slice/name[:tag]; a reference that starts with the prefix
+    is a path taken as is (registry/prefix/...), and one with a registry is
+    left alone
     """
-    first, sep, _ = ref.partition('/')
-    if sep and _looks_like_registry(first):
+    registry = Config().value('docker', 'registry')
+    if _is_explicit(ref):
+        if ref.startswith(f"{prefix()}/"):
+            return f"{registry}/{ref}"
         return ref
-    if not ref.startswith(f"{prefix()}/"):
-        ref = f"{prefix()}/{ref}"
-    return f"{Config().value('docker', 'registry')}/{ref}"
+    ref = ref.removeprefix(f"{slice_namespace()}/")
+    return f"{registry}/{prefix()}/{slice_namespace()}/{ref}"
+
+
+def local_paths(ref):
+    """
+    where in our namespace a reference that is not explicit may be found,
+    most specific first: in our slice, then right under the prefix (which is
+    also how one names another slice's image: other-slice/name)
+    """
+    mine = slice_namespace()
+    paths = [f"{prefix()}/{ref}"]
+    if not ref.startswith(f"{mine}/"):
+        paths.insert(0, f"{prefix()}/{mine}/{ref}")
+    return paths
+
+
+def rmi_candidates(ref):
+    """
+    the (repository, tag) that 'docker rmi REF' may refer to, most specific
+    first; raises ValueError if the reference is not in our namespace
+    """
+    if _is_explicit(ref):
+        return [repository_and_tag(ref)]
+    return [repository_and_tag(path) for path in local_paths(ref)]
 
 
 def repository_and_tag(ref):
@@ -187,26 +245,27 @@ def load_reference(ref):
     returns (reference, status), status as in image_status
 
     * a reference with a registry is taken as is
-    * 'prefix/name' goes to our registry
-    * anything else is looked for in our namespace first, so that what
-      'docker save -o foo' pushed can be loaded with '-i foo'; if it is not
-      there, the reference is left alone (Docker Hub, through the mirror)
+    * 'prefix/...' goes to our registry
+    * anything else is looked for in our namespace first (see local_paths),
+      so that what 'docker save -o foo' pushed can be loaded with '-i foo';
+      if it is not there, the reference is left alone (Docker Hub, through
+      the mirror)
     """
     registry = Config().value('docker', 'registry')
-    first, sep, _ = ref.partition('/')
-    if sep and _looks_like_registry(first):
+    if _is_explicit(ref):
+        if ref.startswith(f"{prefix()}/"):
+            ref = f"{registry}/{ref}"
         return ref, image_status(ref)
-    if ref.startswith(f"{prefix()}/"):
-        full = f"{registry}/{ref}"
-        return full, image_status(full)
-    candidate = f"{registry}/{prefix()}/{ref}"
-    if image_status(candidate) == 'exists':
-        say(f"{ref} -> {candidate}")
-        if image_status(ref) == 'exists':
-            say(f"warning: {ref} also exists on Docker Hub, which this "
-                f"saved image hides; use docker.io/{parse_reference(ref)[1]} "
-                f"to get that one instead")
-        return candidate, 'exists'
+    for path in local_paths(ref):
+        candidate = f"{registry}/{path}"
+        if image_status(candidate) == 'exists':
+            say(f"{ref} -> {candidate}")
+            if image_status(ref) == 'exists':
+                say(f"warning: {ref} also exists on Docker Hub, which this "
+                    f"saved image hides; use "
+                    f"docker.io/{parse_reference(ref)[1]} "
+                    f"to get that one instead")
+            return candidate, 'exists'
     return ref, image_status(ref)
 
 

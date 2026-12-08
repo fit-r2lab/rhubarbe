@@ -64,11 +64,8 @@ Two roles, which one registry process cannot both play:
 
 | role | used by | writable | where |
 |------|---------|----------|-------|
-| **private registry** | `docker save` pushes there; users' images live there | yes | `[docker] registry`, `registry.pl.sophia.inria.fr` (Caddy in front of registry:3, valid TLS, open reads, writes open from the testbed gateways only, under our prefix; `dockerhub.pl.sophia.inria.fr` is an older alias, to be phased out) |
+| **private registry** | `docker save` pushes there; users' images live there | yes | `[docker] registry`, `images.theblueprintfactory.org` (maintained by colleagues; Caddy front end, valid TLS, open reads) |
 | **pull-through cache** of Docker Hub | makes `-i ubuntu` fast, like on a laptop | no, by design | `[docker] mirror`, optional; e.g. `http://registry.theblueprintfactory.org` (maintained by colleagues) |
-
-Observed on 2026-11-04: the private registry holds only `python-nodejs` and
-`python-nodejs-rust`; it does not proxy Docker Hub.
 
 ### Who configures what
 
@@ -97,20 +94,24 @@ If the mirror moves, change `[docker] mirror` - no image to rebuild. No
   - a reference that names a registry is passed untouched:
     `quay.io/org/img` goes to quay.io (not cached), `registry.example/foo`
     to that registry
-  - `r2lab/foo` (our prefix) goes to our registry
-  - otherwise, our namespace is tried first, so that what `save -o foo`
-    pushed loads with `-i foo`, and the resolution is printed; if it is
-    not there, REF goes to Docker Hub (through the mirror) as before:
-    `ubuntu`, `jupyter/base-notebook`. When a saved image hides a Docker Hub
-    one, a warning says so; `-i docker.io/library/NAME` forces the Hub
+  - `r2lab/...` (our prefix) goes to our registry
+  - otherwise, our namespace is tried first: `r2lab/SLICE/REF` (your own
+    images), then `r2lab/REF` (shared ones, and `other-slice/name`); the
+    resolution is printed. If it is in neither, REF goes to Docker Hub
+    (through the mirror): `ubuntu`, `jupyter/base-notebook`. When a saved
+    image hides a Docker Hub one, a warning says so;
+    `-i docker.io/library/NAME` forces the Hub
+  - a slice name with a dot looks like a registry: name another slice's
+    image as `r2lab/some.slice/name`
 - `docker save -o REF` asks for confirmation if the image already exists
-  (`-y` to skip), then pushes to our namespace in the private registry:
-  `save -o my-arch` pushes `registry/r2lab/my-arch`, where `registry` and
-  `r2lab` (the prefix) are `[docker] registry` and `[docker] prefix`. They
-  are added unless already there; a reference with another registry is left
-  alone (and will most likely be refused, see below)
-- `docker rmi REF`: deletes from the same namespace, with the same rules
-  for completing REF (`:latest` too). It asks for confirmation unless `-y`.
+  (`-y` to skip), then pushes in the space of your slice: `save -o my-arch`
+  pushes `registry/r2lab/SLICE/my-arch`, where `registry` and `r2lab` (the
+  prefix) are `[docker] registry` and `[docker] prefix`, and SLICE is your
+  login, or `r2lab-admin` for root. A REF that starts with the prefix is a
+  full path (`r2lab/my-arch` is saved as is); a reference with another
+  registry is left alone (and will most likely be refused, see below)
+- `docker rmi REF`: deletes from the same namespace, REF being looked for
+  like with `load -i` (`:latest` is added if missing). It asks for confirmation unless `-y`.
   Deleting a tag deletes all the tags that point to the same image, and
   the disk space is only reclaimed by the registry's garbage collection
   (`registry garbage-collect` on the server). Deletion has to be enabled in
@@ -131,70 +132,16 @@ namespace:
 
 - TLS with a valid certificate, so that no `insecure-registries` is needed
 - reads open to everybody
-- writes (POST, PUT, PATCH, DELETE) accepted without authentication from
-  the addresses of the testbed gateways (faraday, and the preplab for
-  tests), which is what nodes appear as when they reach the registry, but
-  only under `/v2/r2lab/` (the prefix)
-- all other writes require basic-auth credentials. That is how the GitHub
-  worker (`boxtops`) pushes the images it builds in other namespaces
-  (`python-nodejs`...), with a `docker login` done once on that box. The
-  images of that other project are thus out of reach of the nodes
+- pushes (POST, PUT, PATCH) accepted without authentication from the
+  addresses of the testbed gateways (faraday, and the preplab for tests),
+  which is what nodes appear as when they reach the registry, but only under
+  `/v2/r2lab/` (the prefix)
+- all other writes require basic-auth credentials, so that the images of
+  other projects, in other namespaces, are out of reach of the nodes
+- deletion enabled (`REGISTRY_STORAGE_DELETE_ENABLED=true`)
 
-The current setup is a Caddy server in front of a `registry:3` container
-(`dockerhub:6000`). Each `handle` is tried in turn and the first match
-wins, so each one proxies by itself:
-
-```
-registry.pl.sophia.inria.fr, dockerhub.pl.sophia.inria.fr {
-    # from the testbed gateways, our namespace is open
-    @testbed_writes {
-        method POST PUT PATCH DELETE
-        remote_ip <FARADAY_IP> <PREPLAB_IP>
-        path /v2/r2lab/*
-    }
-    # any other write needs credentials
-    @other_writes {
-        method POST PUT PATCH DELETE
-    }
-    handle @testbed_writes {
-        reverse_proxy dockerhub:6000
-    }
-    handle @other_writes {
-        basic_auth /v2/* {
-            # bcrypt hash, as produced by `caddy hash-password`
-            admin "<HASH>"
-        }
-        reverse_proxy dockerhub:6000
-    }
-    # reads
-    handle {
-        reverse_proxy dockerhub:6000
-    }
-}
-```
-
-Not tested against a real Caddy at the time of writing: validate it
-(`caddy validate`) and try the checks below before relying on it.
-
-Things to know:
-
-- use `remote_ip` (the TCP peer), not `client_ip`, which follows
-  `X-Forwarded-For` and could be spoofed if `trusted_proxies` is misconfigured
-- if Caddy runs in docker, make sure it sees the real client addresses and
-  not the bridge's. If it does not, nobody matches and nodes are refused
-  (safe). Never "fix" that by listing private ranges like `172.16.0.0/12`,
-  as that would open writes to everything that reaches the server
-- list the IPv6 addresses of the gateways too if they reach the registry
-  over IPv6
-- check a change with `caddy validate --config /etc/caddy/Caddyfile`, and
-  apply it with `caddy reload`, which keeps the old configuration if the new
-  one is invalid
-- to check it works, `curl -i -X POST
-  https://registry.pl.sophia.inria.fr/v2/r2lab/probe/blobs/uploads/` must
-  answer 401 from a laptop and 202 from a node (cancel the upload session
-  it opens with a DELETE on the `Location` it returns), and the same
-  request on `/v2/python-nodejs/blobs/uploads/` must answer 401 from the
-  node too
+These are our needs; the rules actually in place on the server still have
+to be confirmed.
 
 Optional credentials: `rmi` and `save` send none by default. When they run
 from somewhere the allowlist does not cover, set `registry_user` and
@@ -205,9 +152,10 @@ a throw-away config directory, removed right after the push; the password
 does travel to the node during the push, which every experimenter can reach
 as root, so this is for occasional use by the admin, not a setup to keep.
 
-What this accepts: anyone holding a lease can push to, overwrite and
-delete (if deletion is enabled in the registry) anything under `r2lab/`,
-whoever created it. The other namespaces are protected.
+What this accepts: anyone holding a lease can push to, and overwrite,
+anything under `r2lab/`, including other slices' images: the slice name in
+the path is a convention, not a protection. The other namespaces are
+protected.
 
 Other caveats:
 
@@ -237,7 +185,7 @@ phases, in about a minute, on a node that already runs a container.
 Not covered yet:
 
 1. `docker load -k` of the saved image (today by hand:
-   `rhubarbe docker load -k -i registry.pl.sophia.inria.fr/r2lab/test-save 11`)
+   `rhubarbe docker load -k -i test-save 11`)
 2. an image that runs its own sshd, e.g. `jrei/systemd-ubuntu:24.04`
    (nothing should be injected)
 3. what the node got from the mirror setting:

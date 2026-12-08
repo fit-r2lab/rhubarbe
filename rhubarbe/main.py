@@ -1405,7 +1405,7 @@ def docker_load(host_image, keep_host, container_image, timeout, bandwidth,
 @docker.command('images')
 @click.option('-a', '--all', 'show_all', is_flag=True, default=False,
               help="also show the images outside our namespace "
-                   "(the [docker] prefix)")
+                   "(r2lab/)")
 @click.option('-m', '--mirror', 'mirror', is_flag=True, default=False,
               help="list what the [docker] mirror (the pull-through cache of "
                    "Docker Hub) holds instead: the images that are already "
@@ -1416,7 +1416,7 @@ def docker_images(show_all, mirror, patterns):
 
     Shows registry/name:tag, ready to be used with -i; only the names that
     contain one of the PATTERNS, if any are given. By default only our own
-    namespace is shown, the [docker] prefix.
+    namespace is shown, r2lab/.
 
     With --mirror, shows the images held by the mirror instead, as
     name:tag (ubuntu:latest, jupyter/base-notebook:latest).
@@ -1447,21 +1447,25 @@ def docker_images(show_all, mirror, patterns):
 def docker_rmi(yes, images):
     """Delete images from the private registry; reserved to root.
 
-    Only our own namespace (the [docker] prefix) is accepted; it is added
-    if missing, as is :latest. Deleting a tag deletes all the tags that
+    Only our own namespace (r2lab/) is accepted. A name without
+    it is looked for like with 'load -i': first among root's own images
+    (r2lab-admin/), then right under r2lab/, e.g. SLICE/NAME.
+    :latest is added if missing. Deleting a tag deletes all the tags that
     point to the same image. This does not free any disk space: that takes
     the garbage collection of the registry.
     """
     from rhubarbe.dockercmd import (
-        repository_and_tag, manifest_digest, delete_manifest)
+        rmi_candidates, manifest_digest, delete_manifest)
     import requests
     if os.geteuid() != 0:
         raise click.UsageError("rmi is reserved to root")
     status = 0
     for image in images:
         try:
-            repository, tag = repository_and_tag(image)
-            digest = manifest_digest(repository, tag)
+            for repository, tag in rmi_candidates(image):
+                digest = manifest_digest(repository, tag)
+                if digest is not None:
+                    break
         except (ValueError, requests.RequestException) as exc:
             print(f"{image}: {exc}")
             status = 1
@@ -1493,7 +1497,7 @@ def docker_url(path):
     \b
     Examples:
       curl $(rhubarbe docker url)/_catalog
-      curl $(rhubarbe docker url python-nodejs/tags/list)
+      curl $(rhubarbe docker url r2lab/r2lab-admin/ubuntu/tags/list)
     """
     from rhubarbe.dockercmd import registry_api_url
     print(registry_api_url(path))
@@ -1501,14 +1505,19 @@ def docker_url(path):
 
 @docker.command('save')
 @click.option('-o', '--output', 'image', required=True,
-              help="container image reference to commit and push; the [docker] "
-                   "registry and prefix are added unless a registry is given")
+              help="name to commit and push the image as; it goes in your "
+                   "slice's space, i.e. registry/r2lab/SLICE/NAME")
 @click.option('-y', '--yes', is_flag=True, default=False,
               help="overwrite an existing image without asking")
 @_timeout_option('docker_default_timeout')
 @click.argument('node')
 def docker_save(image, yes, timeout, node):
     """Commit the container on a node and push it to the registry.
+
+    \b
+    'save -o foo' pushes [docker] registry/r2lab/SLICE/foo, where SLICE is
+    your login (r2lab-admin for root); a name that starts with r2lab/
+    is taken as a full path, e.g. r2lab/foo.
 
     Asks for confirmation if that image already exists, unless -y.
     """
