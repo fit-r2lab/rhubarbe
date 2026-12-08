@@ -1,8 +1,8 @@
 # how to deploy in a test venv on preplab or production
 
 help:
-	echo "make prep to push on preplab"
-	echo "make prod to push on production/faraday"
+	@echo "make prep to push on preplab"
+	@echo "make prod to push on production/faraday"
 
 ########## for deploying in a test venv
 # use preplab as a test site by default
