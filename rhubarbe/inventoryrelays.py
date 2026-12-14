@@ -125,7 +125,8 @@ class InventoryRelays(YAMLWizard):
             duration = pd.Timedelta(duration)
             time_threshold = pd.to_datetime(pd.Timestamp.utcnow()) - duration
             df = df[df.index >= time_threshold]
-        if resample_period is not None:
-            # resample already has string builtin conversion
-            df = df.groupby('relay').resample(resample_period).mean()
+        # always resample: the empty buckets come out as NaN, so that plots
+        # break during outages instead of drawing a line across them
+        # the default must match the period of relaystemperatures.timer
+        df = df.groupby('relay').resample(resample_period or '15min').mean()
         return df
