@@ -5,6 +5,7 @@ the entry point for acquiring temperatures
 
 # pylint: disable=fixme, unspecified-encoding
 
+import sys
 from math import nan
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,18 +88,26 @@ class InventoryRelays(YAMLWizard):
         mode is expected to be either 'print' or 'save'
         """
         async def run_all():
+            # one unreachable relay must not discard the other readings
             return await asyncio.gather(
-                *(relay.get_temperature() for relay in self.relays)
+                *(relay.get_temperature() for relay in self.relays),
+                return_exceptions=True,
             )
 
-        temperatures = asyncio.run(run_all())
-        match mode:
-            case 'print':
-                for relay, temperature in zip(self.relays, temperatures):
-                    print(f"{relay} has temperature {temperature:.2f}C")
-            case 'store':
-                for relay, temperature in zip(self.relays, temperatures):
-                    relay.store_current_temperature(temperature)
+        results = asyncio.run(run_all())
+        for relay, result in zip(self.relays, results):
+            if isinstance(result, BaseException):
+                message = (f"could not get temperature of {relay.host}: "
+                           f"{result!r}")
+                logger.warning(message)
+                # the logger only writes to a file; this one reaches journalctl
+                print(message, file=sys.stderr)
+                continue
+            match mode:
+                case 'print':
+                    print(f"{relay} has temperature {result:.2f}C")
+                case 'store':
+                    relay.store_current_temperature(result)
 
     def __iter__(self):
         return iter(self.relays)
